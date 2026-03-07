@@ -14,6 +14,7 @@ import com.chat.support.service.ChatService;
 import com.chat.support.websocket.WebSocketSessionManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Mono;
@@ -32,6 +33,7 @@ public class ChatServiceImp implements ChatService {
     private final UserRepository userRepo;
     private final MessageStatusRepository messageStatusRepository;
     private final WebSocketSessionManager webSocketSessionManager;
+    private final RedisTemplate<String, String> redisTemplate;
 
     @Override
     public Mono<ResponseModel<List<MessageResponseDto>>> getRoomMessages(Long roomId) {
@@ -102,6 +104,7 @@ public class ChatServiceImp implements ChatService {
                             .countUnread(user.getId(), room.getId());
 
                     String displayName;
+                    Long otherUserId = null;
                     if (room.getType() == RoomType.GROUP) {
                         displayName = room.getName();
                     } else {
@@ -113,11 +116,13 @@ public class ChatServiceImp implements ChatService {
                                 .findFirst()
                                 .orElse(null);
                         displayName = otherUser != null ? otherUser.getName() : "Unknown";
+                        otherUserId = otherUser != null ? otherUser.getId() : null;
                     }
 
                     return new ChatListResponseDto(
                             room.getId(),
                             displayName,
+                            otherUserId,
                             last != null ? last.getContent() : null,
                             last != null ? last.getCreateDateTime().toInstant() : null,
                             unread
@@ -135,6 +140,17 @@ public class ChatServiceImp implements ChatService {
 
             log.info("[MARK-READ-START] roomId={} userId={}",
                     roomId, user.getId());
+
+            String activeRoomKey = "active:room:user:" + user.getId();
+            String activeRoomId = redisTemplate.opsForValue().get(activeRoomKey);
+            if (activeRoomId == null || !String.valueOf(roomId).equals(activeRoomId)) {
+                log.info("[MARK-READ-SKIP] roomId={} userId={} activeRoom={}",
+                        roomId, user.getId(), activeRoomId);
+                return ResponseModel.success(
+                        "Room is not active for this user",
+                        null
+                );
+            }
 
             // 1️⃣ Validate room
             ChatRoom room = roomRepo.findById(roomId)
@@ -223,6 +239,46 @@ public class ChatServiceImp implements ChatService {
         }).subscribeOn(Schedulers.boundedElastic());
     }
 
+    @Override
+    @Transactional
+    public void markPendingMessagesDelivered(Long userId) {
+        List<MessageStatus> pendingStatuses = messageStatusRepository
+                .findPendingStatusesForUser(userId, DeliveryStatus.SENT);
+
+        if (pendingStatuses.isEmpty()) {
+            return;
+        }
+
+        for (MessageStatus messageStatus : pendingStatuses) {
+            Long senderId = messageStatus.getMessage().getSender().getId();
+            if (senderId.equals(userId)) {
+                continue;
+            }
+
+            messageStatus.setStatus(DeliveryStatus.DELIVERED);
+            messageStatusRepository.save(messageStatus);
+
+            webSocketSessionManager.sendToUser(
+                    senderId,
+                    """
+                    {
+                      "type": "DELIVERED",
+                      "roomId": %d,
+                      "messageId": %d,
+                      "receiverId": %d,
+                      "deliveredAt": %d,
+                      "messageType": "%s"
+                    }
+                    """.formatted(
+                            messageStatus.getMessage().getRoom().getId(),
+                            messageStatus.getMessage().getId(),
+                            userId,
+                            System.currentTimeMillis(),
+                            messageStatus.getMessage().getType().name()
+                    )
+            );
+        }
+    }
 
     private MessageResponseDto mapToDto(Message m) {
 

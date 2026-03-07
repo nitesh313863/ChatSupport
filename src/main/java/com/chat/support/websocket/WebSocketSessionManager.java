@@ -10,58 +10,81 @@ import reactor.core.publisher.Mono;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Component
 public class WebSocketSessionManager {
 
-    private final Map<Long, WebSocketSession> sessions = new ConcurrentHashMap<>();
+    private final Map<Long, Set<WebSocketSession>> sessions = new ConcurrentHashMap<>();
 
     public void addSession(Long userId, WebSocketSession session) {
-        sessions.put(userId, session);
+        sessions.computeIfAbsent(userId, ignored -> ConcurrentHashMap.newKeySet()).add(session);
         log.info("[WS-CONNECT] user={}", userId);
     }
 
-    public void removeSession(Long userId) {
-        sessions.remove(userId);
+    public void removeSession(Long userId, WebSocketSession session) {
+        Set<WebSocketSession> userSessions = sessions.get(userId);
+        if (userSessions == null) {
+            return;
+        }
+
+        userSessions.remove(session);
+        if (userSessions.isEmpty()) {
+            sessions.remove(userId);
+        }
+
         log.info("[WS-DISCONNECT] user={}", userId);
     }
 
     public WebSocketSession getSession(Long userId) {
-        return sessions.get(userId);
+        Set<WebSocketSession> userSessions = sessions.get(userId);
+        if (userSessions == null) {
+            return null;
+        }
+
+        return userSessions.stream()
+                .filter(WebSocketSession::isOpen)
+                .findFirst()
+                .orElse(null);
+    }
+
+    public boolean hasActiveSession(Long userId) {
+        Set<WebSocketSession> userSessions = sessions.get(userId);
+        return userSessions != null && userSessions.stream().anyMatch(WebSocketSession::isOpen);
     }
 
     public void sendToUser(Long userId, String message) {
-
-        WebSocketSession session = sessions.get(userId);
-
-        if (session == null || !session.isOpen()) {
+        Set<WebSocketSession> userSessions = sessions.get(userId);
+        if (userSessions == null || userSessions.isEmpty()) {
             log.debug("[WS-SKIP] user offline | userId={}", userId);
             return;
         }
 
-        WebSocketMessage wsMessage = session.textMessage(message);
-
-        session.send(Mono.just(wsMessage))
-                .doOnError(e ->
-                        log.error("[WS-SEND-ERROR] userId={} error={}",
-                                userId, e.getMessage())
-                )
-                .subscribe();
-
-
+        userSessions.stream()
+                .filter(WebSocketSession::isOpen)
+                .forEach(session -> {
+                    WebSocketMessage wsMessage = session.textMessage(message);
+                    session.send(Mono.just(wsMessage))
+                            .doOnError(e ->
+                                    log.error("[WS-SEND-ERROR] userId={} error={}",
+                                            userId, e.getMessage())
+                            )
+                            .subscribe();
+                });
 
         log.debug("[WS-SEND] userId={} payload={}", userId, message);
     }
 
     public void broadcast(String payload) {
-
-        sessions.forEach((userId, session) -> {
-            if (session != null && session.isOpen()) {
-                session.send(Mono.just(session.textMessage(payload)))
-                        .subscribe();
+        sessions.forEach((userId, userSessions) -> {
+            if (userSessions == null) {
+                return;
             }
+            userSessions.stream()
+                    .filter(WebSocketSession::isOpen)
+                    .forEach(session -> session.send(Mono.just(session.textMessage(payload))).subscribe());
         });
     }
 
@@ -84,40 +107,42 @@ public class WebSocketSessionManager {
                     continue;
                 }
 
-                WebSocketSession session = sessions.get(targetUserId);
+                Set<WebSocketSession> userSessions = sessions.get(targetUserId);
 
-                if (session != null && session.isOpen()) {
-                    String message = String.format(
-                            "{\"type\":\"TYPING\",\"roomId\":%d,\"userId\":%d}",
-                            roomId, senderId
-                    );
-
-                    log.debug("[WS-TYPING] Sending to user: {} message: {}",
-                            targetUserId, message);
-
-                    session.send(Mono.just(session.textMessage(message)))
-                            .doOnError(e -> log.error(
-                                    "[WS-TYPING-ERROR] Failed to send to user: {}",
-                                    targetUserId, e
-                            ))
-                            .subscribe();
-                } else {
+                if (userSessions == null || userSessions.isEmpty()) {
                     log.debug("[WS-TYPING] User {} is not connected", targetUserId);
+                    continue;
                 }
+
+                String message = String.format(
+                        "{\"type\":\"TYPING\",\"roomId\":%d,\"userId\":%d}",
+                        roomId, senderId
+                );
+
+                log.debug("[WS-TYPING] Sending to user: {} message: {}",
+                        targetUserId, message);
+
+                userSessions.stream()
+                        .filter(WebSocketSession::isOpen)
+                        .forEach(session -> session.send(Mono.just(session.textMessage(message)))
+                                .doOnError(e -> log.error(
+                                        "[WS-TYPING-ERROR] Failed to send to user: {}",
+                                        targetUserId, e
+                                ))
+                                .subscribe());
             }
         } catch (Exception e) {
             log.error("[WS-TYPING] Error sending typing events", e);
         }
     }
 
-    // Add this helper method for better debugging
     public void debugSessions() {
-        log.info("[WS-DEBUG] Active sessions: {}", sessions.size());
-        sessions.forEach((userId, session) -> {
-            log.info("[WS-DEBUG] User: {}, Open: {}",
-                    userId, session.isOpen());
+        int total = sessions.values().stream().mapToInt(Set::size).sum();
+        log.info("[WS-DEBUG] Active user entries: {} active sessions: {}", sessions.size(), total);
+        sessions.forEach((userId, userSessions) -> {
+            long openSessions = userSessions.stream().filter(WebSocketSession::isOpen).count();
+            log.info("[WS-DEBUG] User: {}, Sessions: {}, Open: {}",
+                    userId, userSessions.size(), openSessions);
         });
     }
-
-
 }

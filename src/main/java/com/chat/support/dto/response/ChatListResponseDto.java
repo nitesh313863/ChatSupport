@@ -14,6 +14,7 @@ import java.time.Instant;
 public class ChatListResponseDto {
     private Long roomId;
     private String name;
+    private Long otherUserId;
     private String lastMessage;
     private Instant lastMessageTime;
     private long unreadCount;

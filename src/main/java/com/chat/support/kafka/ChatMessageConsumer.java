@@ -10,8 +10,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
-import org.springframework.web.reactive.socket.WebSocketMessage;
-import reactor.core.publisher.Mono;
 
 import java.util.UUID;
 
@@ -65,11 +63,16 @@ public class ChatMessageConsumer {
 
             messageRepository.save(message);
 
-            saveStatus(message, sender, DeliveryStatus.SENT);
-            saveStatus(message, receiver, DeliveryStatus.DELIVERED);
+            boolean receiverOnline = sessionManager.hasActiveSession(receiver.getId());
+            DeliveryStatus receiverStatus = receiverOnline ? DeliveryStatus.DELIVERED : DeliveryStatus.SENT;
 
-            pushToUser(sender.getId(), message,payload);
-            pushToUser(receiver.getId(), message,payload);
+            saveStatus(message, sender, DeliveryStatus.SENT);
+            saveStatus(message, receiver, receiverStatus);
+
+            pushToUser(sender.getId(), message, payload.getReceiverId(), receiverStatus);
+            if (receiverOnline) {
+                pushToUser(receiver.getId(), message, payload.getReceiverId(), DeliveryStatus.DELIVERED);
+            }
 
             long duration = System.currentTimeMillis() - startTime;
             log.info("[KAFKA-CONSUME-SUCCESS] room={} sender={} receiver={} duration={}ms traceId={}",
@@ -102,14 +105,7 @@ public class ChatMessageConsumer {
         messageStatusRepository.save(ms);
     }
 
-    private void pushToUser(Long userId, Message message,ChatMessagePayload payload) {
-
-        var session = sessionManager.getSession(userId);
-        if (session == null) {
-            log.debug("[WS-OFFLINE] user={}", userId);
-            return;
-        }
-
+    private void pushToUser(Long userId, Message message, Long receiverId, DeliveryStatus deliveryStatus) {
         long epochMillis = message.getCreateDateTime()
                 .toInstant()
                 .toEpochMilli();
@@ -130,7 +126,8 @@ public class ChatMessageConsumer {
       "messageType": "%s",
       "sentAt": %d,
       "receiverId":%d,
-      "delivered": true,
+      "deliveryStatus": "%s",
+      "delivered": %s,
       "read": false
     }
     """.formatted(
@@ -140,12 +137,12 @@ public class ChatMessageConsumer {
                 safeContent,
                 message.getType().name(),
                 epochMillis,
-                payload.getReceiverId()
-
-
+                receiverId,
+                deliveryStatus.name(),
+                deliveryStatus == DeliveryStatus.DELIVERED || deliveryStatus == DeliveryStatus.READ
         );
 
-        session.send(Mono.just(session.textMessage(json))).subscribe();
+        sessionManager.sendToUser(userId, json);
     }
 
 

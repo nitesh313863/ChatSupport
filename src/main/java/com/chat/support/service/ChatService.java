@@ -19,5 +19,7 @@ public interface ChatService {
 
     Mono<ResponseModel<Object>> markRoomAsRead(Long roomId, User user);
 
+    void markPendingMessagesDelivered(Long userId);
+
     //  Mono<ResponseModel<List<ChatListDto>>> getMyChats(User user);
 }

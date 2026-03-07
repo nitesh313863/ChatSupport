@@ -19,6 +19,7 @@ public interface MessageStatusRepository extends JpaRepository<MessageStatus, Lo
     FROM MessageStatus ms
     WHERE ms.user.id = :userId
       AND ms.message.room.id = :roomId
+      AND ms.message.sender.id <> :userId
       AND ms.status <> 'READ'
 """)
     long countUnread(@Param("userId") Long userId,
@@ -39,6 +40,21 @@ public interface MessageStatusRepository extends JpaRepository<MessageStatus, Lo
             @Param("room") ChatRoom room,
             @Param("user") User user,
             @Param("deliveryStatus") DeliveryStatus deliveryStatus);
+
+    @Query("""
+    SELECT ms
+    FROM MessageStatus ms
+    JOIN FETCH ms.message m
+    JOIN FETCH m.sender
+    JOIN FETCH m.room
+    WHERE ms.user.id = :userId
+      AND ms.status = :deliveryStatus
+    ORDER BY m.createDateTime ASC
+    """)
+    List<MessageStatus> findPendingStatusesForUser(
+            @Param("userId") Long userId,
+            @Param("deliveryStatus") DeliveryStatus deliveryStatus
+    );
 
 
     @Query("""

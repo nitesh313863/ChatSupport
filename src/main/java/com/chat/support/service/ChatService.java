@@ -21,5 +21,7 @@ public interface ChatService {
 
     void markPendingMessagesDelivered(Long userId);
 
+    void pushUnreadCountsSnapshot(Long userId);
+
     //  Mono<ResponseModel<List<ChatListDto>>> getMyChats(User user);
 }

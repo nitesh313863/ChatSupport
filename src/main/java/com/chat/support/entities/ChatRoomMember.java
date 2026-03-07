@@ -11,7 +11,10 @@ import org.hibernate.annotations.Where;
 @Entity
 @Table(
         name = "chat_room_member",
-        uniqueConstraints = @UniqueConstraint(columnNames = {"room_id", "user_id"})
+        uniqueConstraints = @UniqueConstraint(columnNames = {"room_id", "user_id"}),
+        indexes = {
+                @Index(name = "idx_crm_user_id", columnList = "user_id")
+        }
 )
 @Where(clause = "is_deleted = false")
 @Data

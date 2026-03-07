@@ -2,17 +2,18 @@ package com.chat.support.entities;
 
 import com.chat.support.entities.audit.Auditable;
 import com.chat.support.enumerated.DeliveryStatus;
-import com.chat.support.enumerated.UserStatus;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.Where;
 
-import java.util.Date;
-
 @Entity
 @Table(
         name = "message_status",
-        uniqueConstraints = @UniqueConstraint(columnNames = {"message_id", "user_id"})
+        uniqueConstraints = @UniqueConstraint(columnNames = {"message_id", "user_id"}),
+        indexes = {
+                @Index(name = "idx_ms_user_status_message", columnList = "user_id,status,message_id"),
+                @Index(name = "idx_ms_message_status", columnList = "message_id,status")
+        }
 )
 @Where(clause = "is_deleted = false")
 @Data

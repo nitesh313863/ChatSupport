@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Service;
 
 import java.util.UUID;
@@ -25,10 +26,9 @@ public class ChatMessageConsumer {
     private final WebSocketSessionManager sessionManager;
 
     @KafkaListener(
-            topics = "chat-messages",
-            groupId = "chat-group"
+            topics = "chat-messages"
     )
-    public void consume(ChatMessagePayload payload) {
+    public void consume(ChatMessagePayload payload, Acknowledgment acknowledgment) {
         final String traceId = generateTraceId();
         MDC.put("traceId", traceId);
         final long startTime = System.currentTimeMillis();
@@ -45,6 +45,7 @@ public class ChatMessageConsumer {
                         payload.getRoomId(),
                         payload.getSenderId(),
                         traceId);
+                acknowledgment.acknowledge();
                 return;
             }
 
@@ -82,6 +83,9 @@ public class ChatMessageConsumer {
                     payload.getReceiverId(),
                     duration,
                     traceId);
+
+            // Manual ack mode: commit offset only after successful processing
+            acknowledgment.acknowledge();
         } catch (Exception ex) {
             long duration = System.currentTimeMillis() - startTime;
             log.error("[KAFKA-CONSUME-ERROR] room={} sender={} receiver={} error={} duration={}ms traceId={}",

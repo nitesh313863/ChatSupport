@@ -178,12 +178,12 @@ public class ChatServiceImp implements ChatService {
             log.debug("[MARK-READ] Membership validated | roomId={} userId={}",
                     roomId, user.getId());
 
-            // 3️⃣ Fetch ONLY unread (DELIVERED) messages FOR this user
+            // 3️⃣ Fetch unread messages (SENT + DELIVERED) FOR this user
             List<MessageStatus> unreadStatuses =
-                    messageStatusRepository.findByMessageRoomUserStatusWithSender(
+                    messageStatusRepository.findByMessageRoomUserStatusesWithSender(
                             room,
                             user,
-                            DeliveryStatus.DELIVERED
+                            List.of(DeliveryStatus.SENT, DeliveryStatus.DELIVERED)
                     );
 
             log.info("[MARK-READ] Unread messages fetched | count={} roomId={} userId={}",
@@ -279,6 +279,15 @@ public class ChatServiceImp implements ChatService {
                             messageStatus.getMessage().getType().name()
                     )
             );
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void pushUnreadCountsSnapshot(Long userId) {
+        List<Long> roomIds = memberRepo.findRoomIdsByUserId(userId);
+        for (Long roomId : roomIds) {
+            sendUnreadCountEvent(userId, roomId);
         }
     }
 

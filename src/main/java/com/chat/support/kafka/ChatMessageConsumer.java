@@ -73,6 +73,7 @@ public class ChatMessageConsumer {
             if (receiverOnline) {
                 pushToUser(receiver.getId(), message, payload.getReceiverId(), DeliveryStatus.DELIVERED);
             }
+            sendUnreadCount(receiver.getId(), room.getId());
 
             long duration = System.currentTimeMillis() - startTime;
             log.info("[KAFKA-CONSUME-SUCCESS] room={} sender={} receiver={} duration={}ms traceId={}",
@@ -145,6 +146,19 @@ public class ChatMessageConsumer {
         sessionManager.sendToUser(userId, json);
     }
 
+    private void sendUnreadCount(Long userId, Long roomId) {
+        long unreadCount = messageStatusRepository.countUnread(userId, roomId);
+        sessionManager.sendToUser(
+                userId,
+                """
+                {
+                  "type": "UNREAD_COUNT",
+                  "roomId": %d,
+                  "unreadCount": %d
+                }
+                """.formatted(roomId, unreadCount)
+        );
+    }
 
 
     private String generateTraceId() {

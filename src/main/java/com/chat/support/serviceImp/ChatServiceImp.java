@@ -231,6 +231,8 @@ public class ChatServiceImp implements ChatService {
                     duration
             );
 
+            sendUnreadCountEvent(user.getId(), roomId);
+
             return ResponseModel.success(
                     "Messages marked as read",
                     null
@@ -301,6 +303,20 @@ public class ChatServiceImp implements ChatService {
                 m.getCreateDateTime().toInstant(),
                 m.getType().name(),
                 status
+        );
+    }
+
+    private void sendUnreadCountEvent(Long userId, Long roomId) {
+        long unreadCount = messageStatusRepository.countUnread(userId, roomId);
+        webSocketSessionManager.sendToUser(
+                userId,
+                """
+                {
+                  "type": "UNREAD_COUNT",
+                  "roomId": %d,
+                  "unreadCount": %d
+                }
+                """.formatted(roomId, unreadCount)
         );
     }
 

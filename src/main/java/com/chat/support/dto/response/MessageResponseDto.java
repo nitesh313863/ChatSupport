@@ -5,8 +5,6 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.util.Date;
 
 @Data
 @AllArgsConstructor
@@ -19,5 +17,8 @@ public class MessageResponseDto {
     private Instant createdAt;
     private String messageType;
     private DeliveryStatus deliveryStatus;
+    private String mediaBase64;
+    private String mimeType;
+    private String fileName;
 
 }

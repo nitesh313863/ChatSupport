@@ -12,6 +12,7 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Service;
 
+import java.util.Locale;
 import java.util.UUID;
 
 @Slf4j
@@ -23,6 +24,7 @@ public class ChatMessageConsumer {
     private final ChatRoomRepository chatRoomRepository;
     private final UserRepository userRepository;
     private final MessageStatusRepository messageStatusRepository;
+    private final MediaRepository mediaRepository;
     private final WebSocketSessionManager sessionManager;
 
     @KafkaListener(
@@ -59,10 +61,12 @@ public class ChatMessageConsumer {
             Message message = new Message();
             message.setRoom(room);
             message.setSender(sender);
+            MessageType messageType = resolveMessageType(payload.getMessageType());
+            message.setType(messageType);
             message.setContent(payload.getMessage());
-            message.setType(MessageType.TEXT);
 
             messageRepository.save(message);
+            saveMediaIfPresent(message, payload);
 
             boolean receiverOnline = sessionManager.hasActiveSession(receiver.getId());
             DeliveryStatus receiverStatus = receiverOnline ? DeliveryStatus.DELIVERED : DeliveryStatus.SENT;
@@ -70,9 +74,9 @@ public class ChatMessageConsumer {
             saveStatus(message, sender, DeliveryStatus.SENT);
             saveStatus(message, receiver, receiverStatus);
 
-            pushToUser(sender.getId(), message, payload.getReceiverId(), receiverStatus);
+            pushToUser(sender.getId(), message, payload, payload.getReceiverId(), receiverStatus);
             if (receiverOnline) {
-                pushToUser(receiver.getId(), message, payload.getReceiverId(), DeliveryStatus.DELIVERED);
+                pushToUser(receiver.getId(), message, payload, payload.getReceiverId(), DeliveryStatus.DELIVERED);
             }
             sendUnreadCount(receiver.getId(), room.getId());
 
@@ -110,16 +114,51 @@ public class ChatMessageConsumer {
         messageStatusRepository.save(ms);
     }
 
-    private void pushToUser(Long userId, Message message, Long receiverId, DeliveryStatus deliveryStatus) {
+    private void saveMediaIfPresent(Message message, ChatMessagePayload payload) {
+        if (payload.getMediaBase64() == null || payload.getMediaBase64().isBlank()) {
+            return;
+        }
+
+        Media media = new Media();
+        media.setMessage(message);
+        media.setFileUrl(payload.getMediaBase64());
+        media.setFileType(payload.getMimeType());
+        media.setFileName(payload.getFileName());
+        media.setFileSize(estimateBase64FileSize(payload.getMediaBase64()));
+        mediaRepository.save(media);
+    }
+
+    private MessageType resolveMessageType(String rawType) {
+        if (rawType == null || rawType.isBlank()) {
+            return MessageType.TEXT;
+        }
+
+        try {
+            return MessageType.valueOf(rawType.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            return MessageType.TEXT;
+        }
+    }
+
+    private Long estimateBase64FileSize(String base64) {
+        if (base64 == null || base64.isBlank()) {
+            return 0L;
+        }
+        return Math.max(0L, (base64.length() * 3L) / 4L);
+    }
+
+    private void pushToUser(
+            Long userId,
+            Message message,
+            ChatMessagePayload payload,
+            Long receiverId,
+            DeliveryStatus deliveryStatus
+    ) {
         long epochMillis = message.getCreateDateTime()
                 .toInstant()
                 .toEpochMilli();
 
-        String safeContent = message.getContent()
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "");
+        String safeContent = message.getContent();
 
         String json = """
     {
@@ -127,10 +166,13 @@ public class ChatMessageConsumer {
       "messageId": %d,
       "roomId": %d,
       "senderId": %d,
-      "content": "%s",
+      "content": %s,
       "messageType": "%s",
       "sentAt": %d,
       "receiverId":%d,
+      "mediaBase64": %s,
+      "fileName": %s,
+      "mimeType": %s,
       "deliveryStatus": "%s",
       "delivered": %s,
       "read": false
@@ -139,10 +181,13 @@ public class ChatMessageConsumer {
                 message.getId(),
                 message.getRoom().getId(),
                 message.getSender().getId(),
-                safeContent,
+                jsonValue(safeContent),
                 message.getType().name(),
                 epochMillis,
                 receiverId,
+                jsonValue(payload.getMediaBase64()),
+                jsonValue(payload.getFileName()),
+                jsonValue(payload.getMimeType()),
                 deliveryStatus.name(),
                 deliveryStatus == DeliveryStatus.DELIVERED || deliveryStatus == DeliveryStatus.READ
         );
@@ -162,6 +207,24 @@ public class ChatMessageConsumer {
                 }
                 """.formatted(roomId, unreadCount)
         );
+    }
+
+    private String jsonValue(String value) {
+        if (value == null) {
+            return "null";
+        }
+        return "\"" + escapeJson(value) + "\"";
+    }
+
+    private String escapeJson(String value) {
+        if (value == null) {
+            return null;
+        }
+        return value
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "");
     }
 
 

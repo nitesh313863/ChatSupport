@@ -3,5 +3,7 @@ package com.chat.support.enumerated;
 public enum MessageType {
     TEXT,
     IMAGE,
-    FILE
+    FILE,
+    AUDIO,
+    VIDEO
 }

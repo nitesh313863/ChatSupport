@@ -20,7 +20,11 @@ import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -32,6 +36,7 @@ public class ChatServiceImp implements ChatService {
     private final ChatRoomMemberRepository memberRepo;
     private final UserRepository userRepo;
     private final MessageStatusRepository messageStatusRepository;
+    private final MediaRepository mediaRepository;
     private final WebSocketSessionManager webSocketSessionManager;
     private final RedisTemplate<String, String> redisTemplate;
 
@@ -42,10 +47,21 @@ public class ChatServiceImp implements ChatService {
 
                     log.info("[CHAT-HISTORY] roomId={}", roomId);
 
+                    List<Message> roomMessages = messageRepository.findByRoomIdOrderByCreateDateTimeAsc(roomId);
+                    List<Long> messageIds = roomMessages.stream().map(Message::getId).toList();
+                    Map<Long, Media> mediaByMessageId = messageIds.isEmpty()
+                            ? Collections.emptyMap()
+                            : mediaRepository.findByMessageIdIn(messageIds).stream()
+                            .collect(Collectors.toMap(
+                                    media -> media.getMessage().getId(),
+                                    Function.identity(),
+                                    (existing, ignored) -> existing
+                            ));
+
                     List<MessageResponseDto> messages =
-                            messageRepository.findByRoomIdOrderByCreateDateTimeAsc(roomId)
+                            roomMessages
                                     .stream()
-                                    .map(this::mapToDto)
+                                    .map(message -> mapToDto(message, mediaByMessageId))
                                     .toList();
 
                     return ResponseModel.success(
@@ -291,7 +307,7 @@ public class ChatServiceImp implements ChatService {
         }
     }
 
-    private MessageResponseDto mapToDto(Message m) {
+    private MessageResponseDto mapToDto(Message m, Map<Long, Media> mediaByMessageId) {
 
         // receiver ka status nikalo
         MessageStatus receiverStatus =
@@ -303,6 +319,7 @@ public class ChatServiceImp implements ChatService {
         DeliveryStatus status = receiverStatus != null
                 ? receiverStatus.getStatus()
                 : DeliveryStatus.SENT;
+        Media media = mediaByMessageId.get(m.getId());
 
         return new MessageResponseDto(
                 m.getId(),
@@ -311,7 +328,10 @@ public class ChatServiceImp implements ChatService {
                 m.getContent(),
                 m.getCreateDateTime().toInstant(),
                 m.getType().name(),
-                status
+                status,
+                media != null ? media.getFileUrl() : null,
+                media != null ? media.getFileType() : null,
+                media != null ? media.getFileName() : null
         );
     }
 

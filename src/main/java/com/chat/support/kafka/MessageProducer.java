@@ -18,7 +18,11 @@ public class MessageProducer {
             Long roomId,
             Long senderId,
             Long receiverId,
-            String message
+            String message,
+            String messageType,
+            String mediaBase64,
+            String fileName,
+            String mimeType
     ) {
 
         ChatMessagePayload payload = ChatMessagePayload.builder()
@@ -26,12 +30,16 @@ public class MessageProducer {
                 .senderId(senderId)
                 .receiverId(receiverId)
                 .message(message)
+                .messageType(messageType)
+                .mediaBase64(mediaBase64)
+                .fileName(fileName)
+                .mimeType(mimeType)
                 .sentAt(Instant.now())
                 .build();
 
         log.info(
-                "[KAFKA-PRIVATE-MSG-SEND] roomId={} senderId={} receiverId={}",
-                roomId, senderId, receiverId
+                "[KAFKA-PRIVATE-MSG-SEND] roomId={} senderId={} receiverId={} type={}",
+                roomId, senderId, receiverId, messageType
         );
 
         kafkaTemplate.send("chat-messages", payload);

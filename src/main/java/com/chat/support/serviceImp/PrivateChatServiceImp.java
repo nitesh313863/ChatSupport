@@ -3,17 +3,15 @@ package com.chat.support.serviceImp;
 import com.chat.support.constant.ApplicationConstant;
 import com.chat.support.dto.request.SendPrivateMessageRequestDto;
 import com.chat.support.dto.response.ResponseModel;
-import com.chat.support.entities.BlockedUser;
 import com.chat.support.entities.ChatRoom;
 import com.chat.support.entities.ChatRoomMember;
 import com.chat.support.entities.User;
+import com.chat.support.enumerated.MessageType;
 import com.chat.support.exception.ApisException;
 import com.chat.support.kafka.MessageProducer;
 import com.chat.support.repo.BlockedUserRepository;
 import com.chat.support.repo.ChatRoomMemberRepository;
 import com.chat.support.repo.ChatRoomRepository;
-import com.chat.support.repo.UserContactRepository;
-import com.chat.support.repo.UserRepository;
 import com.chat.support.service.PrivateChatService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,21 +20,19 @@ import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
+import java.util.Locale;
 import java.util.UUID;
-
-import static com.chat.support.enumerated.RoomType.PRIVATE;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class PrivateChatServiceImp implements PrivateChatService {
 
-    private final UserRepository userRepository;
-    private final UserContactRepository userContactRepository;
     private final BlockedUserRepository blockedUserRepository;
     private final ChatRoomRepository chatRoomRepository;
     private final ChatRoomMemberRepository chatRoomMemberRepository;
     private final MessageProducer messageProducer;
+    private static final int MAX_BASE64_LENGTH = 900_000;
 
 
     @Override
@@ -89,12 +85,34 @@ public class PrivateChatServiceImp implements PrivateChatService {
                     );
                 }
 
+                MessageType messageType = resolveMessageType(req.getMessageType());
+                String normalizedBase64 = normalizeMediaBase64(req.getMediaBase64());
+                String normalizedMessage = normalizeMessageContent(req.getMessage(), messageType);
+
+                if (messageType == MessageType.TEXT && normalizedMessage.isBlank()) {
+                    throw new ApisException(
+                            "Message is required for text type",
+                            ApplicationConstant.BAD_REQUEST_CODE
+                    );
+                }
+
+                if (messageType != MessageType.TEXT && normalizedBase64 == null) {
+                    throw new ApisException(
+                            "mediaBase64 is required for non-text messages",
+                            ApplicationConstant.BAD_REQUEST_CODE
+                    );
+                }
+
                 // Send to Kafka
                 messageProducer.sendPrivateMessage(
                         room.getId(),
                         sender.getId(),
                         receiver.getId(),
-                        req.getMessage()
+                        normalizedMessage,
+                        messageType.name(),
+                        normalizedBase64,
+                        req.getFileName(),
+                        req.getMimeType()
                 );
 
                 long duration = System.currentTimeMillis() - startTime;
@@ -147,6 +165,57 @@ public class PrivateChatServiceImp implements PrivateChatService {
                         "Receiver not found in room",
                         ApplicationConstant.EXTERNAL_SERVICE_ERROR
                 ));
+    }
+
+    private MessageType resolveMessageType(String rawType) {
+        if (rawType == null || rawType.isBlank()) {
+            return MessageType.TEXT;
+        }
+
+        try {
+            return MessageType.valueOf(rawType.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw new ApisException(
+                    "Unsupported messageType: " + rawType,
+                    ApplicationConstant.BAD_REQUEST_CODE
+            );
+        }
+    }
+
+    private String normalizeMediaBase64(String mediaBase64) {
+        if (mediaBase64 == null || mediaBase64.isBlank()) {
+            return null;
+        }
+
+        String value = mediaBase64.trim();
+        int commaIndex = value.indexOf(',');
+        if (value.startsWith("data:") && commaIndex > 0) {
+            value = value.substring(commaIndex + 1);
+        }
+
+        if (value.length() > MAX_BASE64_LENGTH) {
+            throw new ApisException(
+                    "File too large. Please send a smaller media file.",
+                    ApplicationConstant.BAD_REQUEST_CODE
+            );
+        }
+
+        return value;
+    }
+
+    private String normalizeMessageContent(String message, MessageType messageType) {
+        String normalized = message == null ? "" : message.trim();
+        if (!normalized.isBlank()) {
+            return normalized;
+        }
+
+        return switch (messageType) {
+            case IMAGE -> "[Image]";
+            case VIDEO -> "[Video]";
+            case AUDIO -> "[Audio]";
+            case FILE -> "[File]";
+            default -> "";
+        };
     }
 
 

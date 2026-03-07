@@ -6,4 +6,8 @@ import lombok.Data;
 public class SendPrivateMessageRequestDto {
     private Long roomId;
     private String message;
+    private String messageType;
+    private String mediaBase64;
+    private String fileName;
+    private String mimeType;
 }

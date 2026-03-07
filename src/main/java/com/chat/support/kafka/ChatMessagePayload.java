@@ -17,5 +17,9 @@ public class ChatMessagePayload {
     private Long senderId;
     private Long receiverId;
     private String message;
+    private String messageType;
+    private String mediaBase64;
+    private String fileName;
+    private String mimeType;
     private Instant sentAt;
 }

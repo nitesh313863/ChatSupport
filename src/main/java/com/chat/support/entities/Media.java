@@ -1,15 +1,17 @@
 package com.chat.support.entities;
 
 import com.chat.support.entities.audit.Auditable;
-import com.chat.support.enumerated.UserStatus;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.Where;
 
-import java.util.Date;
-
 @Entity
-@Table(name = "media")
+@Table(
+        name = "media",
+        indexes = {
+                @Index(name = "idx_media_message_id", columnList = "message_id")
+        }
+)
 @Where(clause = "is_deleted = false")
 @Data
 @NoArgsConstructor
@@ -24,9 +26,12 @@ public class Media extends Auditable<String> {
     @JoinColumn(name = "message_id", nullable = false)
     private Message message;
 
+    @Column(columnDefinition = "TEXT")
     private String fileUrl;
 
     private String fileType;
+
+    private String fileName;
 
     private Long fileSize;
 }

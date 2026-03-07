@@ -1,0 +1,156 @@
+package com.chat.support.kafka;
+
+import com.chat.support.entities.*;
+import com.chat.support.enumerated.DeliveryStatus;
+import com.chat.support.enumerated.MessageType;
+import com.chat.support.repo.*;
+import com.chat.support.websocket.WebSocketSessionManager;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.socket.WebSocketMessage;
+import reactor.core.publisher.Mono;
+
+import java.util.UUID;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ChatMessageConsumer {
+
+    private final MessageRepository messageRepository;
+    private final ChatRoomRepository chatRoomRepository;
+    private final UserRepository userRepository;
+    private final MessageStatusRepository messageStatusRepository;
+    private final WebSocketSessionManager sessionManager;
+
+    @KafkaListener(
+            topics = "chat-messages",
+            groupId = "chat-group"
+    )
+    public void consume(ChatMessagePayload payload) {
+        final String traceId = generateTraceId();
+        MDC.put("traceId", traceId);
+        final long startTime = System.currentTimeMillis();
+
+        try {
+            log.info("[KAFKA-CONSUME-START] room={} sender={} receiver={} traceId={}",
+                    payload.getRoomId(),
+                    payload.getSenderId(),
+                    payload.getReceiverId(),
+                    traceId);
+
+            if (payload.getReceiverId() == null) {
+                log.warn("[KAFKA-CONSUME-SKIP] reason=receiver_null room={} sender={} traceId={}",
+                        payload.getRoomId(),
+                        payload.getSenderId(),
+                        traceId);
+                return;
+            }
+
+            ChatRoom room = chatRoomRepository.findById(payload.getRoomId())
+                    .orElseThrow(() -> new IllegalArgumentException("Room not found"));
+            User sender = userRepository.findById(payload.getSenderId())
+                    .orElseThrow(() -> new IllegalArgumentException("Sender not found"));
+            User receiver = userRepository.findById(payload.getReceiverId())
+                    .orElseThrow(() -> new IllegalArgumentException("Receiver not found"));
+
+            Message message = new Message();
+            message.setRoom(room);
+            message.setSender(sender);
+            message.setContent(payload.getMessage());
+            message.setType(MessageType.TEXT);
+
+            messageRepository.save(message);
+
+            saveStatus(message, sender, DeliveryStatus.SENT);
+            saveStatus(message, receiver, DeliveryStatus.DELIVERED);
+
+            pushToUser(sender.getId(), message,payload);
+            pushToUser(receiver.getId(), message,payload);
+
+            long duration = System.currentTimeMillis() - startTime;
+            log.info("[KAFKA-CONSUME-SUCCESS] room={} sender={} receiver={} duration={}ms traceId={}",
+                    payload.getRoomId(),
+                    payload.getSenderId(),
+                    payload.getReceiverId(),
+                    duration,
+                    traceId);
+        } catch (Exception ex) {
+            long duration = System.currentTimeMillis() - startTime;
+            log.error("[KAFKA-CONSUME-ERROR] room={} sender={} receiver={} error={} duration={}ms traceId={}",
+                    payload.getRoomId(),
+                    payload.getSenderId(),
+                    payload.getReceiverId(),
+                    ex.getMessage(),
+                    duration,
+                    traceId,
+                    ex);
+            throw ex;
+        } finally {
+            MDC.clear();
+        }
+    }
+
+    private void saveStatus(Message message, User user, DeliveryStatus status) {
+        MessageStatus ms = new MessageStatus();
+        ms.setMessage(message);
+        ms.setUser(user);
+        ms.setStatus(status);
+        messageStatusRepository.save(ms);
+    }
+
+    private void pushToUser(Long userId, Message message,ChatMessagePayload payload) {
+
+        var session = sessionManager.getSession(userId);
+        if (session == null) {
+            log.debug("[WS-OFFLINE] user={}", userId);
+            return;
+        }
+
+        long epochMillis = message.getCreateDateTime()
+                .toInstant()
+                .toEpochMilli();
+
+        String safeContent = message.getContent()
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "");
+
+        String json = """
+    {
+      "type": "MESSAGE",
+      "messageId": %d,
+      "roomId": %d,
+      "senderId": %d,
+      "content": "%s",
+      "messageType": "%s",
+      "sentAt": %d,
+      "receiverId":%d,
+      "delivered": true,
+      "read": false
+    }
+    """.formatted(
+                message.getId(),
+                message.getRoom().getId(),
+                message.getSender().getId(),
+                safeContent,
+                message.getType().name(),
+                epochMillis,
+                payload.getReceiverId()
+
+
+        );
+
+        session.send(Mono.just(session.textMessage(json))).subscribe();
+    }
+
+
+
+    private String generateTraceId() {
+        return "TRACE-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    }
+}

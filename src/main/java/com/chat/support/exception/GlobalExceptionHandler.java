@@ -35,13 +35,17 @@ public class GlobalExceptionHandler {
 	public ResponseEntity<ResponseModel> handleAppException(ApisException ex) {
 	    logger.error("Handled exception: {}", ex.getMessage(), ex);
 
-	    // Build the response model using your constructor (String, int, Object)
-	    ResponseModel response = new ResponseModel(ex.getMessage(), ex.getStatusCode(), ex.getData());
+	    ResponseModel response = new ResponseModel(
+	            ex.getMessage(),
+	            ex.getStatusCode(),
+	            ApplicationConstant.ERROR,
+	            false,
+	            ex.getData()
+	    );
 
-	    // Convert your numeric status code from ApplicationConstant to HttpStatus safely
 	    HttpStatus httpStatus = HttpStatus.resolve(ex.getStatusCode());
 	    if (httpStatus == null) {
-	        httpStatus = HttpStatus.INTERNAL_SERVER_ERROR; // default fallback
+	        httpStatus = HttpStatus.INTERNAL_SERVER_ERROR;
 	    }
 
 	    return new ResponseEntity<>(response, httpStatus);
@@ -62,8 +66,9 @@ public class GlobalExceptionHandler {
         ResponseModel response = new ResponseModel<>(
                 ApplicationConstant.METHOD_NOT_ALLOWED,
                 ApplicationConstant.METHOD_NOT_ALLOWED_CODE,
-                ex.getMessage(),
-                null
+                ApplicationConstant.ERROR,
+                false,
+                ex.getMessage()
         );
         return new ResponseEntity<>(response, HttpStatus.METHOD_NOT_ALLOWED);
     }
@@ -74,8 +79,13 @@ public class GlobalExceptionHandler {
 		logger.error("Validation error: {}", ex.getMessage(), ex);
 		String errorMessage = ex.getBindingResult().getFieldErrors().stream()
 				.map(DefaultMessageSourceResolvable::getDefaultMessage).collect(Collectors.joining(","));
-		ResponseModel response = new ResponseModel<>(ApplicationConstant.VALIDATION_FAILED, ApplicationConstant.BAD_REQUEST_CODE,errorMessage,
-				 null);
+		ResponseModel response = new ResponseModel<>(
+				ApplicationConstant.VALIDATION_FAILED,
+				ApplicationConstant.BAD_REQUEST_CODE,
+				ApplicationConstant.ERROR,
+				false,
+				errorMessage
+		);
 		return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
 	}
 
@@ -84,8 +94,13 @@ public class GlobalExceptionHandler {
 		logger.error("Validation error: {}", ex.getMessage(), ex);
 		String errorMessage = ex.getBindingResult().getFieldErrors().stream()
 				.map(DefaultMessageSourceResolvable::getDefaultMessage).collect(Collectors.joining(","));
-		ResponseModel response = new ResponseModel<>(ApplicationConstant.VALIDATION_FAILED, ApplicationConstant.BAD_REQUEST_CODE, errorMessage,
-				null);
+		ResponseModel response = new ResponseModel<>(
+				ApplicationConstant.VALIDATION_FAILED,
+				ApplicationConstant.BAD_REQUEST_CODE,
+				ApplicationConstant.ERROR,
+				false,
+				errorMessage
+		);
 		return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
 	}
 
@@ -95,8 +110,9 @@ public class GlobalExceptionHandler {
 		ResponseModel response = new ResponseModel<>(
 				ApplicationConstant.BAD_REQUEST,
 				ApplicationConstant.BAD_REQUEST_CODE,
-				ex.getReason(),
-				null
+				ApplicationConstant.ERROR,
+				false,
+				ex.getReason()
 		);
 		return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
 	}
@@ -123,8 +139,13 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(Exception.class)
 	public ResponseEntity<ResponseModel> handleGenericException(Exception ex) {
 		logger.error("Unhandled exception: {}", ex.getMessage(), ex);
-		ResponseModel response = new ResponseModel<>(ApplicationConstant.INTERNAL_ERROR, HttpStatus.INTERNAL_SERVER_ERROR.value(),
-				ApplicationConstant.UNEXPECTED_ERROR, null);
+		ResponseModel response = new ResponseModel<>(
+				ApplicationConstant.INTERNAL_ERROR,
+				HttpStatus.INTERNAL_SERVER_ERROR.value(),
+				ApplicationConstant.ERROR,
+				false,
+				ApplicationConstant.UNEXPECTED_ERROR
+		);
 		return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
 	}
 
@@ -135,8 +156,9 @@ public class GlobalExceptionHandler {
          ResponseModel response = new ResponseModel<>(
 	                ApplicationConstant.ALLOW_ONLY_DOCUMENT_SIZE,
 	                ApplicationConstant.BAD_REQUEST_CODE,
-	                ex.getMessage(),
-	                null
+	                ApplicationConstant.ERROR,
+	                false,
+	                ex.getMessage()
 	        );
          return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
 	}
@@ -147,8 +169,9 @@ public class GlobalExceptionHandler {
 	        ResponseModel response = new ResponseModel<>(
 	                ApplicationConstant.NOT_FOUND,
 	                ApplicationConstant.USER_NOT_FOUND_CODE,
-	                ex.getMessage(),
-	                null
+	                ApplicationConstant.ERROR,
+	                false,
+	                ex.getMessage()
 	        );
 	        return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
 	    }
@@ -159,8 +182,9 @@ public class GlobalExceptionHandler {
          ResponseModel response = new ResponseModel<>(
 	                ApplicationConstant.INVALID_ARGUMENT_MESSAGE,
 	                ApplicationConstant.BAD_REQUEST_CODE,
-	                ex.getMessage(),
-	                null
+	                ApplicationConstant.ERROR,
+	                false,
+	                ex.getMessage()
 	        );
          return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
      }
@@ -168,8 +192,13 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler({ SQLException.class, SQLIntegrityConstraintViolationException.class, DataAccessException.class })
 	public ResponseEntity<ResponseModel> handleSqlExceptions(Exception ex) {
 		logger.error("SQL/Data access exception occurred: {}", ex.getMessage(), ex);
-		ResponseModel response = new ResponseModel<>(ApplicationConstant.DATABASE_ERROR,HttpStatus.INTERNAL_SERVER_ERROR.value(),
-				ApplicationConstant.DATABASE_ERROR_MESSAGE,  null);
+		ResponseModel response = new ResponseModel<>(
+				ApplicationConstant.DATABASE_ERROR,
+				HttpStatus.INTERNAL_SERVER_ERROR.value(),
+				ApplicationConstant.ERROR,
+				false,
+				ApplicationConstant.DATABASE_ERROR_MESSAGE
+		);
 		return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
 	}
 

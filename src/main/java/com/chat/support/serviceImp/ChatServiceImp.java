@@ -220,6 +220,7 @@ public class ChatServiceImp implements ChatService {
 
                     String displayName;
                     Long otherUserId = null;
+                    String profileImage = null;
                     if (room.getType() == RoomType.GROUP) {
                         displayName = room.getName();
                     } else {
@@ -232,6 +233,7 @@ public class ChatServiceImp implements ChatService {
                                 .orElse(null);
                         displayName = otherUser != null ? otherUser.getName() : "Unknown";
                         otherUserId = otherUser != null ? otherUser.getId() : null;
+                        profileImage = otherUser != null ? otherUser.getProfileImage() : null;
                     }
 
                     return new ChatListResponseDto(
@@ -240,7 +242,8 @@ public class ChatServiceImp implements ChatService {
                             otherUserId,
                             last != null ? last.getContent() : null,
                             last != null ? last.getCreateDateTime().toInstant() : null,
-                            unread
+                            unread,
+                            profileImage
                     );
                 })
                 .toList();

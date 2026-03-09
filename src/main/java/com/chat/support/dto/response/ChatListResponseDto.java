@@ -18,4 +18,5 @@ public class ChatListResponseDto {
     private String lastMessage;
     private Instant lastMessageTime;
     private long unreadCount;
+    private String profileImage;
 }

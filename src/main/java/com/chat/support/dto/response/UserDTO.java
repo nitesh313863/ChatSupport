@@ -1,5 +1,6 @@
 package com.chat.support.dto.response;
 
+import com.chat.support.entities.User;
 import com.chat.support.enumerated.UserStatus;
 import lombok.*;
 
@@ -18,4 +19,9 @@ public class UserDTO {
     private String email;
     private UserStatus status;
     private Date lastSeen;
+    private String profileImage;
+    private String bio;
+    private String address;
+    private User.Gender gender;
+    private Date dateOfBirth;
 }

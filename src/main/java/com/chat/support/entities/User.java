@@ -35,4 +35,22 @@ public class User extends Auditable<String> {
     private UserStatus status;
 
     private Date lastSeen;
+
+    @Column(columnDefinition = "TEXT")
+    private String profileImage;
+
+    @Column(columnDefinition = "TEXT")
+    private String bio;
+
+    private String address;
+
+    @Enumerated(EnumType.STRING)
+    private Gender gender;
+
+    @Temporal(TemporalType.DATE)
+    private Date dateOfBirth;
+
+    public enum Gender {
+        MALE, FEMALE, OTHER, PREFER_NOT_TO_SAY
+    }
 }

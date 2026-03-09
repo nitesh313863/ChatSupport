@@ -17,5 +17,6 @@ public class ContactResponseDto {
     private Date addedDate;
     private boolean online;
     private Long lastSeen;
+    private String profileImage;
 
 }

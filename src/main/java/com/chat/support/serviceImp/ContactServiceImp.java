@@ -151,6 +151,7 @@ public class ContactServiceImp implements ContactService {
                                 dto.setContactName(contact.getContact().getName());
                                 dto.setContactPhone(contact.getContact().getPhone());
                                 dto.setAddedDate(contact.getCreateDateTime());
+                                dto.setProfileImage(contact.getContact().getProfileImage());
                                 return dto;
                             })
                             .toList();
@@ -380,14 +381,19 @@ public class ContactServiceImp implements ContactService {
                                     .stream()
                                     .map(b -> {
                                         User u = b.getBlockedUser(); // LAZY OK now
-                                        return new UserDTO(
-                                                u.getId(),
-                                                u.getName(),
-                                                u.getPhone(),
-                                                u.getEmail(),
-                                                u.getStatus(),
-                                                u.getLastSeen()
-                                        );
+                                        return UserDTO.builder()
+                                                .id(u.getId())
+                                                .name(u.getName())
+                                                .phone(u.getPhone())
+                                                .email(u.getEmail())
+                                                .status(u.getStatus())
+                                                .lastSeen(u.getLastSeen())
+                                                .profileImage(u.getProfileImage())
+                                                .bio(u.getBio())
+                                                .address(u.getAddress())
+                                                .gender(u.getGender())
+                                                .dateOfBirth(u.getDateOfBirth())
+                                                .build();
                                     })
                                     .toList();
 

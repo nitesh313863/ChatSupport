@@ -14,6 +14,7 @@ import com.chat.support.repo.BlockedUserRepository;
 import com.chat.support.repo.UserContactRepository;
 import com.chat.support.repo.UserRepository;
 import com.chat.support.service.ContactService;
+import org.springframework.data.redis.core.RedisTemplate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
@@ -41,6 +42,7 @@ public class ContactServiceImp implements ContactService {
     private final UserRepository userRepository;
     private final UserContactRepository userContactRepository;
     private final BlockedUserRepository blockedUserRepository;
+    private final RedisTemplate<String, String> redisTemplate;
 
     private final TransactionTemplate transactionTemplate;
 

@@ -42,6 +42,7 @@ public class MessageProducer {
                 roomId, senderId, receiverId, messageType
         );
 
-        kafkaTemplate.send("chat-messages", payload);
+        String messageKey = roomId != null ? String.valueOf(roomId) : String.valueOf(senderId);
+        kafkaTemplate.send("chat-messages", messageKey, payload);
     }
 }

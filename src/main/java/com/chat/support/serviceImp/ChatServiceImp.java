@@ -3,6 +3,7 @@ package com.chat.support.serviceImp;
 import com.chat.support.constant.ApplicationConstant;
 import com.chat.support.dto.response.ChatListResponseDto;
 import com.chat.support.dto.response.MessageResponseDto;
+import com.chat.support.dto.response.PageResponseDto;
 import com.chat.support.dto.response.ResponseModel;
 import com.chat.support.entities.*;
 import com.chat.support.enumerated.DeliveryStatus;
@@ -14,6 +15,9 @@ import com.chat.support.service.ChatService;
 import com.chat.support.websocket.WebSocketSessionManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +43,8 @@ public class ChatServiceImp implements ChatService {
     private final MediaRepository mediaRepository;
     private final WebSocketSessionManager webSocketSessionManager;
     private final RedisTemplate<String, String> redisTemplate;
+    private final ChatListCacheService chatListCacheService;
+    private final MessageCacheService messageCacheService;
 
     @Override
     public Mono<ResponseModel<List<MessageResponseDto>>> getRoomMessages(Long roomId) {
@@ -72,6 +78,91 @@ public class ChatServiceImp implements ChatService {
                 .subscribeOn(Schedulers.boundedElastic());
     }
 
+    @Override
+    public Mono<ResponseModel<PageResponseDto<MessageResponseDto>>> getRoomMessagesPaginated(
+            Long roomId,
+            int page,
+            int size,
+            String sort
+    ) {
+        return Mono.fromCallable(() -> {
+            log.info("[CHAT-HISTORY-PAGINATED] roomId={} page={} size={} sort={}", roomId, page, size, sort);
+
+            // Normalize sort direction (default: ASC for chat history)
+            String sortDir = (sort != null && sort.equalsIgnoreCase("DESC")) ? "DESC" : "ASC";
+            String cacheKey = messageCacheService.buildCacheKey(roomId, page, size, sortDir);
+
+            // Try cache first
+            List<MessageResponseDto> cachedMessages = messageCacheService.get(cacheKey);
+            if (cachedMessages != null) {
+                long totalElements = messageRepository.countByRoomId(roomId);
+                int totalPages = (int) Math.ceil((double) totalElements / size);
+                
+                PageResponseDto<MessageResponseDto> pageResponse = PageResponseDto.<MessageResponseDto>builder()
+                        .content(cachedMessages)
+                        .pageNumber(page)
+                        .pageSize(size)
+                        .totalElements(totalElements)
+                        .totalPages(totalPages)
+                        .isFirst(page == 0)
+                        .isLast(page >= totalPages - 1)
+                        .hasNext(page < totalPages - 1)
+                        .hasPrevious(page > 0)
+                        .build();
+
+                return ResponseModel.success("Messages fetched from cache", pageResponse);
+            }
+
+            // Fetch from DB with pagination
+            PageRequest pageable = PageRequest.of(
+                    page,
+                    size,
+                    sortDir.equalsIgnoreCase("DESC") ? Sort.Direction.DESC : Sort.Direction.ASC,
+                    "createDateTime"
+            );
+
+            Page<Message> messagePage = sortDir.equalsIgnoreCase("DESC")
+                    ? messageRepository.findByRoomIdOrderByCreateDateTimeDesc(roomId, pageable)
+                    : messageRepository.findByRoomIdOrderByCreateDateTimeAsc(roomId, pageable);
+
+            List<Long> messageIds = messagePage.getContent().stream().map(Message::getId).toList();
+            Map<Long, Media> mediaByMessageId = messageIds.isEmpty()
+                    ? Collections.emptyMap()
+                    : mediaRepository.findByMessageIdIn(messageIds).stream()
+                    .collect(Collectors.toMap(
+                            media -> media.getMessage().getId(),
+                            Function.identity(),
+                            (existing, ignored) -> existing
+                    ));
+
+            List<MessageResponseDto> messages = messagePage.getContent().stream()
+                    .map(message -> mapToDto(message, mediaByMessageId))
+                    .toList();
+
+            // Cache the result
+            messageCacheService.put(cacheKey, messages);
+
+            PageResponseDto<MessageResponseDto> pageResponse = PageResponseDto.<MessageResponseDto>builder()
+                    .content(messages)
+                    .pageNumber(messagePage.getNumber())
+                    .pageSize(messagePage.getSize())
+                    .totalElements(messagePage.getTotalElements())
+                    .totalPages(messagePage.getTotalPages())
+                    .isFirst(messagePage.isFirst())
+                    .isLast(messagePage.isLast())
+                    .hasNext(messagePage.hasNext())
+                    .hasPrevious(messagePage.hasPrevious())
+                    .build();
+
+            log.info("[CHAT-HISTORY-PAGINATED] roomId={} totalElements={} totalPages={} hasNext={} hasPrevious={}",
+                    roomId, messagePage.getTotalElements(), messagePage.getTotalPages(),
+                    messagePage.hasNext(), messagePage.hasPrevious());
+
+            return ResponseModel.success("Messages fetched successfully", pageResponse);
+        })
+        .subscribeOn(Schedulers.boundedElastic());
+    }
+
 
     @Transactional
     public Long getOrCreatePrivateRoom(Long user1, Long user2) {
@@ -100,6 +191,8 @@ public class ChatServiceImp implements ChatService {
                             MemberRole.MEMBER
                     ));
 
+                    chatListCacheService.evictUsers(user1, user2);
+
                     log.info("[PRIVATE-ROOM-CREATED] roomId={} user1={} user2={}", room.getId(), user1, user2);
                     return room.getId();
                 });
@@ -107,7 +200,13 @@ public class ChatServiceImp implements ChatService {
 
     public List<ChatListResponseDto> getMyChats(User user) {
 
-        return memberRepo.findAllByUserWithRoom(user)
+        List<ChatListResponseDto> cached = chatListCacheService.get(user.getId());
+        if (cached != null) {
+            log.debug("[CHAT-LIST-CACHE] hit userId={} size={}", user.getId(), cached.size());
+            return cached;
+        }
+
+        List<ChatListResponseDto> chatList = memberRepo.findAllByUserWithRoom(user)
                 .stream()
                 .map(member -> {
                     ChatRoom room = member.getRoom();
@@ -145,6 +244,9 @@ public class ChatServiceImp implements ChatService {
                     );
                 })
                 .toList();
+
+        chatListCacheService.put(user.getId(), chatList);
+        return chatList;
     }
 
     @Override
@@ -224,6 +326,7 @@ public class ChatServiceImp implements ChatService {
                           "roomId": %d,
                           "messageId": %d,
                           "senderId": %d,
+                          "readerId": %d,
                           "readAt": %d,
                           "messageType": "%s"
                         }
@@ -231,6 +334,7 @@ public class ChatServiceImp implements ChatService {
                                 roomId,
                                 ms.getMessage().getId(),
                                 senderId,
+                                user.getId(),
                                 System.currentTimeMillis(),
                                 ms.getMessage().getType().name()
                         )
@@ -248,6 +352,7 @@ public class ChatServiceImp implements ChatService {
             );
 
             sendUnreadCountEvent(user.getId(), roomId);
+            chatListCacheService.evictUser(user.getId());
 
             return ResponseModel.success(
                     "Messages marked as read",
@@ -347,6 +452,11 @@ public class ChatServiceImp implements ChatService {
                 }
                 """.formatted(roomId, unreadCount)
         );
+    }
+
+    @Override
+    public void evictMessageCache(Long roomId) {
+        messageCacheService.evictRoom(roomId);
     }
 
 }

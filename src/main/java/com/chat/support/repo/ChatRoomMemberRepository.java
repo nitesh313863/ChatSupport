@@ -48,6 +48,12 @@ public interface ChatRoomMemberRepository extends JpaRepository<ChatRoomMember, 
     """)
     List<ChatRoomMember> findAllByUserWithRoom(User user);
 
+    @Query("""
+    SELECT m
+    FROM ChatRoomMember m
+    JOIN FETCH m.user
+    WHERE m.room.id = :roomId
+    """)
     List<ChatRoomMember> findAllByRoomId(Long roomId);
 
     @Query("""

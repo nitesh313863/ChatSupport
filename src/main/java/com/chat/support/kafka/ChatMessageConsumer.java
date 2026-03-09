@@ -4,12 +4,15 @@ import com.chat.support.entities.*;
 import com.chat.support.enumerated.DeliveryStatus;
 import com.chat.support.enumerated.MessageType;
 import com.chat.support.repo.*;
+import com.chat.support.service.ChatService;
+import com.chat.support.serviceImp.ChatListCacheService;
 import com.chat.support.websocket.WebSocketSessionManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
@@ -26,6 +29,9 @@ public class ChatMessageConsumer {
     private final MessageStatusRepository messageStatusRepository;
     private final MediaRepository mediaRepository;
     private final WebSocketSessionManager sessionManager;
+    private final ChatListCacheService chatListCacheService;
+    private final RedisTemplate<String, String> redisTemplate;
+    private final ChatService chatService;
 
     @KafkaListener(
             topics = "chat-messages"
@@ -68,7 +74,7 @@ public class ChatMessageConsumer {
             messageRepository.save(message);
             saveMediaIfPresent(message, payload);
 
-            boolean receiverOnline = sessionManager.hasActiveSession(receiver.getId());
+            boolean receiverOnline = isUserOnline(receiver.getId());
             DeliveryStatus receiverStatus = receiverOnline ? DeliveryStatus.DELIVERED : DeliveryStatus.SENT;
 
             saveStatus(message, sender, DeliveryStatus.SENT);
@@ -79,6 +85,10 @@ public class ChatMessageConsumer {
                 pushToUser(receiver.getId(), message, payload, payload.getReceiverId(), DeliveryStatus.DELIVERED);
             }
             sendUnreadCount(receiver.getId(), room.getId());
+            chatListCacheService.evictUsers(sender.getId(), receiver.getId());
+            
+            // Evict message cache for this room to force refresh on next paginated request
+            chatService.evictMessageCache(room.getId());
 
             long duration = System.currentTimeMillis() - startTime;
             log.info("[KAFKA-CONSUME-SUCCESS] room={} sender={} receiver={} duration={}ms traceId={}",
@@ -145,6 +155,19 @@ public class ChatMessageConsumer {
             return 0L;
         }
         return Math.max(0L, (base64.length() * 3L) / 4L);
+    }
+
+    private boolean isUserOnline(Long userId) {
+        try {
+            String onlineCount = redisTemplate.opsForValue().get("online:user:" + userId);
+            if (onlineCount == null) {
+                return false;
+            }
+            return Long.parseLong(onlineCount) > 0;
+        } catch (Exception ex) {
+            log.warn("[ONLINE-CHECK-FAILED] userId={} error={}", userId, ex.getMessage());
+            return sessionManager.hasActiveSession(userId);
+        }
     }
 
     private void pushToUser(

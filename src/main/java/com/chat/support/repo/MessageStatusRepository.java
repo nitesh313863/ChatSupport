@@ -34,6 +34,7 @@ public interface MessageStatusRepository extends JpaRepository<MessageStatus, Lo
     JOIN FETCH m.sender
     WHERE m.room = :room
       AND ms.user = :user
+      AND m.sender <> :user
       AND ms.status IN :statuses
     """)
     List<MessageStatus> findByMessageRoomUserStatusesWithSender(

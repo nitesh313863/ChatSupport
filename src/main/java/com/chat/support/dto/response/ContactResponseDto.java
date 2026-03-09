@@ -15,5 +15,7 @@ public class ContactResponseDto {
     private String contactName;
     private String contactPhone;
     private Date addedDate;
+    private boolean online;
+    private Long lastSeen;
 
 }

@@ -35,6 +35,7 @@ public interface ApplicationConstant {
 	public static final int SERVICE_UNAVAILABLE_CODE = 503; // Service Unavailable
 	public static final int EXTERNAL_SERVICE_ERROR = 502;   // Bad Gateway
 	public static final int REQUEST_TIMEOUT_CODE = 504;     // Gateway Timeout
+	public static final int INTERNAL_ERROR_CODE = 500;      // Internal Server Error
 
 
 	/* ================= GENERAL STATUS STRINGS ================= */

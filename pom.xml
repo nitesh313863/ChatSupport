@@ -139,6 +139,14 @@
             <version>${springdoc.version}</version>
         </dependency>
 
+        <!-- ================= SIGNAL PROTOCOL (E2EE) ================= -->
+        <!-- Signal Protocol Library for End-to-End Encryption -->
+        <!-- Using 0.38.0 for better PreKeyBundle compatibility -->
+        <dependency>
+            <groupId>org.signal</groupId>
+            <artifactId>libsignal-server</artifactId>
+            <version>0.42.0</version>
+        </dependency>
 
     </dependencies>
 

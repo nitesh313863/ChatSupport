@@ -39,4 +39,14 @@ public class Message extends Auditable<String> {
 
     @Enumerated(EnumType.STRING)
     private MessageType type; // TEXT / IMAGE / FILE
+
+    // E2EE Fields
+    @Column(columnDefinition = "TEXT")
+    private String encryptedContent;
+
+    @Column
+    private Integer preKeyId;
+
+    @Column
+    private Integer sessionVersion;
 }
